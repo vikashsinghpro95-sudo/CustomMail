@@ -36,6 +36,27 @@ def _show_fatal_error(title: str, message: str) -> None:
     sys.stderr.write(f"{title}: {message}\n")
 
 
+def _run_runtime_self_check() -> int:
+    """Verify frozen runtime dependencies (UI assets, SQLite, CLR/WebView2 on Windows) and exit."""
+    log_path = setup_logging()
+    logger = logging.getLogger("cutommail.selftest")
+    index_path = resource_path("ui", "index.html")
+    if not index_path.exists():
+        raise FileNotFoundError(f"UI entry missing: {index_path}")
+
+    import premailer  # noqa: F401
+    import openpyxl  # noqa: F401
+
+    if sys.platform == "win32":
+        import clr  # noqa: F401
+        import win32com.client.dynamic  # noqa: F401
+        import pythoncom  # noqa: F401
+        from webview.platforms import winforms as _wf  # noqa: F401
+
+    logger.info("Frozen runtime self-check passed (log=%s)", log_path)
+    return 0
+
+
 def _compute_window_dimensions() -> tuple[int, int, tuple[int, int]]:
     """Compute initial and minimum window sizes that respect high-DPI Windows scaling."""
     min_w, min_h = 1100, 700
@@ -47,7 +68,6 @@ def _compute_window_dimensions() -> tuple[int, int, tuple[int, int]]:
             primary = screens[0]
             sw = int(getattr(primary, "width", 1920) or 1920)
             sh = int(getattr(primary, "height", 1080) or 1080)
-            # On 1080p screens at 150% DPI scaling, logical height is ~720px: clamp comfortably
             if sh < 760:
                 min_h = max(620, sh - 60)
                 height = min(height, max(min_h, sh - 48))
@@ -101,6 +121,14 @@ def create_app() -> tuple[webview.Window, BridgeAPI]:
 def main() -> int:
     """Launch CutomMail desktop window."""
     _ensure_std_streams()
+    if "--check-runtime" in sys.argv:
+        try:
+            return _run_runtime_self_check()
+        except Exception as exc:
+            logging.getLogger("cutommail.selftest").exception("Self-check failed: %s", exc)
+            _show_fatal_error(f"{__app_name__} Runtime Check Error", str(exc))
+            return 1
+
     try:
         create_app()
         debug = os.environ.get("CUTOMMAIL_DEBUG", "").strip() == "1"
@@ -109,13 +137,21 @@ def main() -> int:
     except Exception as exc:
         logger = logging.getLogger("cutommail.main")
         logger.exception("Fatal startup error: %s", exc)
+        err_text = str(exc)
+        lowered = err_text.lower()
         hint = ""
         if sys.platform == "win32":
-            hint = (
-                "\n\nIf WebView2 is missing, install the Microsoft Edge WebView2 Runtime "
-                "and restart CutomMail."
-            )
-        _show_fatal_error(f"{__app_name__} Startup Error", f"{exc}{hint}")
+            if "python.runtime" in lowered or "clr" in lowered:
+                hint = (
+                    "\n\nIf you extracted CutomMail from a .zip download, Windows may have blocked its DLLs. "
+                    "Use the CutomMail-Setup-Windows-x64.exe installer, or right-click the .zip -> Properties -> Unblock "
+                    "before extracting (or run: Get-ChildItem -Recurse . | Unblock-File in PowerShell)."
+                )
+            else:
+                hint = (
+                    "\n\nIf Microsoft Edge WebView2 Runtime is missing, install it from Microsoft and restart CutomMail."
+                )
+        _show_fatal_error(f"{__app_name__} Startup Error", f"{err_text}{hint}")
         return 1
 
 

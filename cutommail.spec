@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_all
 
 block_cipher = None
 project_root = Path(SPECPATH).resolve()
@@ -24,9 +26,22 @@ hidden_imports = [
     "bottle",
 ]
 
+datas = [
+    (str(project_root / "ui"), "ui"),
+    (str(project_root / "sample_recipients.xlsx"), "."),
+]
+binaries = []
+
 if sys.platform == "win32":
+    for pkg in ("webview", "pythonnet", "clr_loader"):
+        pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
+        datas.extend(pkg_datas)
+        binaries.extend(pkg_binaries)
+        hidden_imports.extend(pkg_hidden)
+
     hidden_imports.extend(
         [
+            "clr",
             "win32com",
             "win32com.client",
             "win32com.client.dynamic",
@@ -36,9 +51,6 @@ if sys.platform == "win32":
             "win32con",
             "win32timezone",
             "winreg",
-            "clr",
-            "clr_loader",
-            "pythonnet",
             "proxy_tools",
             "webview.platforms.winforms",
             "webview.platforms.edgechromium",
@@ -46,15 +58,10 @@ if sys.platform == "win32":
         ]
     )
 
-datas = [
-    (str(project_root / "ui"), "ui"),
-    (str(project_root / "sample_recipients.xlsx"), "."),
-]
-
 a = Analysis(
     [str(project_root / "main.py")],
     pathex=[str(project_root)],
-    binaries=[],
+    binaries=binaries,
     datas=datas,
     hiddenimports=hidden_imports,
     hookspath=[],
@@ -107,7 +114,7 @@ if sys.platform == "darwin":
         icon=str(mac_icon) if mac_icon.exists() else None,
         bundle_identifier="com.cutommail.desktop",
         info_plist={
-            "CFBundleShortVersionString": "0.2.1",
+            "CFBundleShortVersionString": "0.2.2",
             "NSAppleEventsUsageDescription": (
                 "CutomMail uses AppleScript to compose and send emails via Microsoft Outlook (Legacy Outlook)."
             ),
@@ -139,3 +146,10 @@ else:
         upx_exclude=[],
         name="CutomMail",
     )
+
+    # Copy CutomMail.exe.config directly next to CutomMail.exe so .NET honors loadFromRemoteSources
+    cfg_src = project_root / "CutomMail.exe.config"
+    cfg_dst = Path(DISTPATH) / "CutomMail" / "CutomMail.exe.config"
+    if cfg_src.exists():
+        cfg_dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(cfg_src, cfg_dst)

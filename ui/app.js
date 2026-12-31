@@ -135,7 +135,7 @@
     selectedHistoryCampaignId: null,
     importSession: null,
     lastTokenTarget: "editor", // "greeting" | "editor"
-    version: "0.2.1",
+    version: "0.2.2",
     bridgeReady: false,
   };
 

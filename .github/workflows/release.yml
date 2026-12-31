@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional tag name to publish a release (e.g. v0.2.0)"
+        description: "Optional tag name to publish a release (e.g. v0.2.2)"
         required: false
         default: ""
 
@@ -26,10 +26,8 @@ jobs:
         include:
           - os_label: Windows
             runner: windows-latest
-            archive_name: CutomMail-Windows-x64.zip
           - os_label: macOS
             runner: macos-latest
-            archive_name: CutomMail-macOS.zip
 
     steps:
       - name: Checkout repository
@@ -50,10 +48,10 @@ jobs:
           python -c "import webview, premailer, openpyxl, platformdirs; print('Core imports OK')"
         shell: bash
 
-      - name: Verify Windows Outlook COM imports
+      - name: Verify Windows Outlook COM and pythonnet imports
         if: runner.os == 'Windows'
         run: |
-          python -c "import win32com.client.dynamic, pythoncom, pywintypes; print('Windows COM imports OK')"
+          python -c "import clr, win32com.client.dynamic, pythoncom, pywintypes; print('Windows COM & CLR imports OK')"
 
       - name: Run unit and logic test suite
         run: |
@@ -63,12 +61,32 @@ jobs:
         run: |
           pyinstaller --clean --noconfirm cutommail.spec
 
-      - name: Package Windows release archive
+      - name: Verify frozen Windows runtime (CLR / pythonnet / COM)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist\CutomMail\CutomMail.exe.config")) {
+            Copy-Item "CutomMail.exe.config" "dist\CutomMail\CutomMail.exe.config" -Force
+          }
+          $p = Start-Process -FilePath "dist\CutomMail\CutomMail.exe" -ArgumentList "--check-runtime" -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            Write-Error "Frozen runtime check failed with exit code $($p.ExitCode)"
+            exit $p.ExitCode
+          }
+          Write-Host "Frozen CutomMail.exe --check-runtime PASSED"
+
+      - name: Build Windows Installer (Inno Setup) and Portable ZIP
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           Compress-Archive -Path "dist\CutomMail" -DestinationPath "dist\CutomMail-Windows-x64.zip" -Force
-          Get-Item "dist\CutomMail-Windows-x64.zip"
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc installer_win.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Item "dist\CutomMail-Setup-Windows-x64.exe", "dist\CutomMail-Windows-x64.zip"
 
       - name: Package macOS release archives (.zip and .dmg)
         if: runner.os == 'macOS'
@@ -81,12 +99,14 @@ jobs:
           done
           ls -lh dist/CutomMail-macOS.zip dist/CutomMail-macOS.dmg
 
-      - name: Upload Windows artifact
+      - name: Upload Windows artifacts
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: CutomMail-Windows
-          path: dist/CutomMail-Windows-x64.zip
+          path: |
+            dist/CutomMail-Setup-Windows-x64.exe
+            dist/CutomMail-Windows-x64.zip
           if-no-files-found: error
 
       - name: Upload macOS artifacts
@@ -124,12 +144,14 @@ jobs:
         run: |
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" \
+              release-assets/CutomMail-Windows/CutomMail-Setup-Windows-x64.exe \
               release-assets/CutomMail-Windows/CutomMail-Windows-x64.zip \
               release-assets/CutomMail-macOS/CutomMail-macOS.zip \
               release-assets/CutomMail-macOS/CutomMail-macOS.dmg \
               --clobber
           else
             gh release create "$TAG_NAME" \
+              release-assets/CutomMail-Windows/CutomMail-Setup-Windows-x64.exe \
               release-assets/CutomMail-Windows/CutomMail-Windows-x64.zip \
               release-assets/CutomMail-macOS/CutomMail-macOS.zip \
               release-assets/CutomMail-macOS/CutomMail-macOS.dmg \

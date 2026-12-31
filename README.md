@@ -61,7 +61,9 @@ You can test the included [`sample_recipients.xlsx`](sample_recipients.xlsx) by 
 
 ## Packaging (PyInstaller & GitHub Actions Releases)
 
-Automated release builds for **Windows** (`CutomMail-Windows-x64.zip`) and **macOS** (`CutomMail-macOS.zip`, `CutomMail-macOS.dmg`) are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml).
+Automated release builds for **Windows** (`CutomMail-Setup-Windows-x64.exe` installer and `CutomMail-Windows-x64.zip` portable archive) and **macOS** (`CutomMail-macOS.dmg`, `CutomMail-macOS.zip`) are configured in [`.github/workflows/release.yml`](.github/workflows/release.yml).
+
+- On Windows, prefer **`CutomMail-Setup-Windows-x64.exe`**. If using the portable `.zip`, right-click the `.zip` → **Properties** → check **Unblock** before extracting so Windows does not mark `.NET`/`pythonnet` DLLs as blocked.
 
 - Push a tag matching `v*` (e.g. `git tag v0.2.0 && git push origin v0.2.0`) or run the workflow manually via **Actions → Build & Release → Run workflow** to publish a new GitHub Release with both OS bundles attached.
 
