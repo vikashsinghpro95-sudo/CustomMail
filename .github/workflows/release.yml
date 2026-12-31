@@ -74,7 +74,11 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           ditto -c -k --sequesterRsrc --keepParent "dist/CutomMail.app" "dist/CutomMail-macOS.zip"
-          hdiutil create -volname "CutomMail" -srcfolder "dist/CutomMail.app" -ov -format UDZO "dist/CutomMail-macOS.dmg"
+          for attempt in 1 2 3; do
+            hdiutil create -volname "CutomMail" -srcfolder "dist/CutomMail.app" -ov -format UDZO "dist/CutomMail-macOS.dmg" && break
+            echo "hdiutil busy, retrying ($attempt/3)..."
+            sleep 5
+          done
           ls -lh dist/CutomMail-macOS.zip dist/CutomMail-macOS.dmg
 
       - name: Upload Windows artifact

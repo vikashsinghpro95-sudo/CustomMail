@@ -79,7 +79,12 @@ def test_simulator_sender_failure_rate(tmp_path: Path) -> None:
     assert outcome.status_label == "Failed"
 
 
-def test_mac_outlook_sender_accounts_and_send_with_mock_runner(tmp_path: Path) -> None:
+def test_mac_outlook_sender_accounts_and_send_with_mock_runner(tmp_path: Path, monkeypatch) -> None:
+    fake_bundle = tmp_path / "Microsoft Outlook.app"
+    fake_bundle.mkdir()
+    monkeypatch.setattr("app.senders.outlook_mac.OUTLOOK_APP_BUNDLE", fake_bundle)
+    monkeypatch.setattr("app.senders.outlook_mac._is_new_outlook_mac", lambda: False)
+
     calls: list[tuple[str, list[str]]] = []
 
     def fake_runner(script: str, args: list[str] | None = None, timeout: float = 20.0):
@@ -98,8 +103,9 @@ def test_mac_outlook_sender_accounts_and_send_with_mock_runner(tmp_path: Path) -
     sender = OutlookMacSender(runner=fake_runner)
     if sys.platform == "darwin":
         avail = sender.check_availability()
-        if Path("/Applications/Microsoft Outlook.app").exists():
-            assert avail.mode == "outlook_mac"
+        assert avail.mode == "outlook_mac"
+        assert avail.available is True
+        assert [a.id for a in avail.accounts] == ["me@company.com", "me@personal.org"]
 
         outcome = sender.send_message(
             MailMessage(
@@ -118,7 +124,12 @@ def test_mac_outlook_sender_accounts_and_send_with_mock_runner(tmp_path: Path) -
         assert calls[-1][1][3] == "me@company.com"
 
 
-def test_mac_outlook_sender_handles_tcc_denied() -> None:
+def test_mac_outlook_sender_handles_tcc_denied(tmp_path: Path, monkeypatch) -> None:
+    fake_bundle = tmp_path / "Microsoft Outlook.app"
+    fake_bundle.mkdir()
+    monkeypatch.setattr("app.senders.outlook_mac.OUTLOOK_APP_BUNDLE", fake_bundle)
+    monkeypatch.setattr("app.senders.outlook_mac._is_new_outlook_mac", lambda: False)
+
     def denied_runner(script: str, args: list[str] | None = None, timeout: float = 20.0):
         return subprocess.CompletedProcess(
             ["osascript"],
@@ -130,9 +141,8 @@ def test_mac_outlook_sender_handles_tcc_denied() -> None:
     sender = OutlookMacSender(runner=denied_runner)
     if sys.platform == "darwin":
         avail = sender.check_availability()
-        if "New Outlook" not in avail.message:
-            assert avail.available is False
-            assert "Automation" in avail.message or "Automation" in avail.detail
+        assert avail.available is False
+        assert "Automation" in avail.message or "Automation" in avail.detail
 
         outcome = sender.send_message(
             MailMessage(to_email="a@b.com", subject="S", html_body="<p>B</p>", keep_signature=False)

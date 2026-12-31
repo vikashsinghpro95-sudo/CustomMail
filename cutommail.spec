@@ -107,7 +107,7 @@ if sys.platform == "darwin":
         icon=str(mac_icon) if mac_icon.exists() else None,
         bundle_identifier="com.cutommail.desktop",
         info_plist={
-            "CFBundleShortVersionString": "0.2.0",
+            "CFBundleShortVersionString": "0.2.1",
             "NSAppleEventsUsageDescription": (
                 "CutomMail uses AppleScript to compose and send emails via Microsoft Outlook (Legacy Outlook)."
             ),
