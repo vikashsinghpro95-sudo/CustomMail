@@ -22,9 +22,11 @@ from app.senders.outlook_windows import (
     OutlookWindowsSender,
     _call_with_rpc_retry,
     _find_com_account,
+    _format_com_error,
     _inject_above_signature,
     _read_accounts_from_app,
     _set_send_using_account,
+    _to_win_com_path,
 )
 from app.senders.simulator import SimulatorSender
 
@@ -292,4 +294,81 @@ def test_windows_send_using_account_single_profile_none_readback_and_raw_ole() -
     # Multi-account profile returning raw COM pointer matching _ole(target_account) passes cleanly
     multi_mail = FakeMailItem(return_none=False)
     _set_send_using_account(multi_mail, acc, "user@example.com", dispatch_propertyputref=8, account_count=2)
+
+
+def test_windows_send_using_account_already_matching_single_fallback_and_path_helpers() -> None:
+    acc = SimpleNamespace(
+        SmtpAddress="user@example.com",
+        DisplayName="User",
+        UserName="",
+        _oleobj_=object(),
+    )
+
+    # 1. If CreateItem already initialized SendUsingAccount to the target account, Invoke is skipped
+    class PreselectedOle:
+        def GetIDsOfNames(self, name: str) -> int:
+            raise AssertionError("GetIDsOfNames should not run when already matching")
+
+    pre_mail = SimpleNamespace(SendUsingAccount=acc, _oleobj_=PreselectedOle())
+    _set_send_using_account(pre_mail, acc, "user@example.com", dispatch_propertyputref=8, account_count=2)
+
+    # 2. If Invoke throws E_INVALIDARG (-2147024809) on a single-account profile, continue with default account
+    class FailingOle:
+        def GetIDsOfNames(self, name: str) -> int:
+            return 64209
+
+        def Invoke(self, *args) -> None:
+            raise RuntimeError(-2147024809, "The parameter is incorrect.", None, None)
+
+    class LockedSingleMail:
+        @property
+        def _oleobj_(self) -> FailingOle:
+            return FailingOle()
+
+        @property
+        def SendUsingAccount(self):
+            return None
+
+        @SendUsingAccount.setter
+        def SendUsingAccount(self, value) -> None:
+            raise RuntimeError(-2147024809, "The parameter is incorrect.", None, None)
+
+    _set_send_using_account(
+        LockedSingleMail(), acc, "user@example.com", dispatch_propertyputref=8, account_count=1
+    )
+
+    # 3. If strict PUTREF raises E_INVALIDARG on multi-account profile but PUT (4) works, recover cleanly
+    class PutOnlyOle:
+        def __init__(self, mail) -> None:
+            self._mail = mail
+            self.flags_seen: list[int] = []
+
+        def GetIDsOfNames(self, name: str) -> int:
+            return 64209
+
+        def Invoke(self, dispid: int, lcid: int, flags: int, res_wanted: int, value: object) -> None:
+            self.flags_seen.append(flags)
+            if flags == 4:
+                self._mail.SendUsingAccount = value
+            else:
+                raise RuntimeError(-2147024809, "The parameter is incorrect.", None, None)
+
+    class PutOnlyMail:
+        def __init__(self) -> None:
+            self.SendUsingAccount = None
+            self._oleobj_ = PutOnlyOle(self)
+
+    put_mail = PutOnlyMail()
+    _set_send_using_account(put_mail, acc, "user@example.com", dispatch_propertyputref=8, account_count=2)
+    assert put_mail.SendUsingAccount is acc
+    assert 4 in put_mail._oleobj_.flags_seen
+
+    # 4. Helper formatting and extended-path stripping
+    err_msg = _format_com_error(
+        "Send",
+        RuntimeError(-2147024809, "The parameter is incorrect.", (0, "Microsoft Outlook", "Bad recipient"), None),
+    )
+    assert err_msg.startswith("[COM step: Send]")
+    assert "Bad recipient" in err_msg
+    assert "\\\\?\\" not in _to_win_com_path(Path("/tmp/example.pdf"))
 

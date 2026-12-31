@@ -1,7 +1,7 @@
 ; Inno Setup Script for CutomMail Windows Installer
 
 #define MyAppName "CutomMail"
-#define MyAppVersion "0.2.3"
+#define MyAppVersion "0.2.4"
 #define MyAppPublisher "CutomMail"
 #define MyAppURL "https://github.com/vikashsinghpro95-sudo/CustomMail"
 #define MyAppExeName "CutomMail.exe"

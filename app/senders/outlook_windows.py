@@ -73,6 +73,42 @@ def _ole(obj: Any) -> Any:
     return getattr(obj, "_oleobj_", obj)
 
 
+def _to_win_com_path(path: Path | str) -> str:
+    """Return a normalized absolute path without Windows \\\\?\\ prefix for Outlook COM."""
+    abs_path = os.path.abspath(os.path.expanduser(str(path)))
+    if abs_path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + abs_path[8:]
+    if abs_path.startswith("\\\\?\\"):
+        return abs_path[4:]
+    return abs_path
+
+
+def _safe_coinitialize() -> bool:
+    """Initialize COM STA on the current thread; return True if CoUninitialize should pair."""
+    import pythoncom
+    import pywintypes
+
+    try:
+        pythoncom.CoInitialize()
+        return True
+    except pywintypes.com_error as exc:
+        if exc.args and exc.args[0] == -2147417850:  # RPC_E_CHANGED_MODE
+            return False
+        raise
+
+
+def _format_com_error(step: str, exc: BaseException) -> str:
+    """Format COM error with exact step name and any EXCEPINFO detail."""
+    args = getattr(exc, "args", ())
+    base = str(exc)
+    detail = ""
+    if len(args) >= 3 and isinstance(args[2], (tuple, list)) and len(args[2]) >= 3:
+        desc = str(args[2][2] or "").strip()
+        if desc and desc not in base:
+            detail = f" ({desc})"
+    return f"[COM step: {step}] {base}{detail}"
+
+
 def _wrap_dispatch(obj: Any) -> Any:
     """Wrap raw PyIDispatch COM pointers in dynamic.CDispatch when needed."""
     if obj is None:
@@ -192,10 +228,34 @@ def _dispatch_outlook() -> Any:
     return win32com.client.dynamic.Dispatch("Outlook.Application")
 
 
+def _get_mapi_namespace(outlook: Any) -> Any:
+    """Return Outlook Session/MAPI namespace reliably."""
+    session = getattr(outlook, "Session", None)
+    if session is not None:
+        return session
+    return outlook.GetNamespace("MAPI")
+
+
+def _account_matches_id(acc_obj: Any, expected_id: str, *, target_ole: Any = None) -> bool:
+    """Check whether an Outlook Account COM object matches expected_id or raw pointer."""
+    if acc_obj is None:
+        return False
+    if target_ole is not None and _ole(acc_obj) == target_ole:
+        return True
+    exp = expected_id.strip().lower()
+    if not exp:
+        return False
+    wrapped = _wrap_dispatch(acc_obj)
+    applied_smtp = str(getattr(wrapped, "SmtpAddress", "") or "").strip().lower()
+    applied_user = str(getattr(wrapped, "UserName", "") or "").strip().lower()
+    applied_name = str(getattr(wrapped, "DisplayName", "") or "").strip().lower()
+    return exp in {applied_smtp, applied_user, applied_name}
+
+
 def _read_accounts_from_app(outlook: Any) -> list[AccountInfo]:
     """Enumerate Session.Accounts safely via COM 1-based indexing."""
     accounts: list[AccountInfo] = []
-    session = outlook.Session
+    session = _get_mapi_namespace(outlook)
     raw_accounts = session.Accounts
     count = int(raw_accounts.Count)
     for idx in range(1, count + 1):
@@ -222,7 +282,7 @@ def _find_com_account(outlook: Any, account_id: str) -> Any | None:
     if not account_id:
         return None
     target = account_id.strip().lower()
-    raw_accounts = outlook.Session.Accounts
+    raw_accounts = _get_mapi_namespace(outlook).Accounts
     for idx in range(1, int(raw_accounts.Count) + 1):
         acc = _wrap_dispatch(raw_accounts.Item(idx))
         smtp = str(getattr(acc, "SmtpAddress", "") or "").strip().lower()
@@ -241,11 +301,20 @@ def _set_send_using_account(
     dispatch_propertyputref: int | None = None,
     account_count: int | None = None,
 ) -> None:
-    """Apply SendUsingAccount via pywin32 _oleobj_.Invoke DISPATCH_PROPERTYPUTREF and verify."""
+    """Apply SendUsingAccount via pywin32 _oleobj_.Invoke and verify."""
+    target_ole = _ole(target_account)
+    existing = getattr(mail, "SendUsingAccount", None)
+    if existing is not None and _account_matches_id(existing, expected_id, target_ole=target_ole):
+        return
+
     if dispatch_propertyputref is None:
         import pythoncom
 
-        dispatch_propertyputref = pythoncom.DISPATCH_PROPERTYPUTREF
+        putref_flag = int(pythoncom.DISPATCH_PROPERTYPUTREF)
+        put_flag = int(pythoncom.DISPATCH_PROPERTYPUT)
+    else:
+        putref_flag = int(dispatch_propertyputref)
+        put_flag = 4
 
     ole_mail = _ole(mail)
     try:
@@ -254,37 +323,65 @@ def _set_send_using_account(
     except Exception:
         dispid = 64209
 
-    try:
-        ole_mail.Invoke(
-            dispid,
-            0,
-            dispatch_propertyputref,
-            0,
-            _ole(target_account),
-        )
-    except Exception:
-        # Fallback to direct property assignment if Invoke rejects _oleobj_
-        setattr(mail, "SendUsingAccount", target_account)
+    invoke_attempts: list[tuple[str, Callable[[], Any]]] = [
+        ("Invoke(PUTREF, dispatch)", lambda: ole_mail.Invoke(dispid, 0, putref_flag, 0, target_account)),
+        ("Invoke(PUTREF, raw_ole)", lambda: ole_mail.Invoke(dispid, 0, putref_flag, 0, target_ole)),
+        (
+            "Invoke(PUT|PUTREF, dispatch)",
+            lambda: ole_mail.Invoke(dispid, 0, put_flag | putref_flag, 0, target_account),
+        ),
+        ("Invoke(PUT, dispatch)", lambda: ole_mail.Invoke(dispid, 0, put_flag, 0, target_account)),
+    ]
+
+    any_invoke_clean = False
+    last_exc: Exception | None = None
+    for label, attempt in invoke_attempts:
+        try:
+            attempt()
+            any_invoke_clean = True
+            current = getattr(mail, "SendUsingAccount", None)
+            if current is not None and _account_matches_id(current, expected_id, target_ole=target_ole):
+                return
+        except Exception as exc:
+            last_exc = exc
+            logger.debug("SendUsingAccount %s raised: %s", label, exc)
+
+    if not any_invoke_clean:
+        try:
+            setattr(mail, "SendUsingAccount", target_account)
+            any_invoke_clean = True
+        except Exception as exc:
+            last_exc = exc
+            logger.debug("SendUsingAccount setattr fallback raised: %s", exc)
 
     raw_applied = getattr(mail, "SendUsingAccount", None)
+    if not any_invoke_clean and last_exc is not None:
+        if account_count is not None and account_count <= 1:
+            logger.warning(
+                "SendUsingAccount setter failed on single-account profile (%s); continuing with Outlook default account.",
+                last_exc,
+            )
+            return
+        raise last_exc
+
     if raw_applied is None:
         if account_count is not None and account_count <= 1:
-            logger.debug("SendUsingAccount read back None on single-account profile; continuing with default account")
+            logger.warning(
+                "SendUsingAccount could not be verified on single-account profile (%s); continuing with Outlook default account.",
+                last_exc or "returned None",
+            )
             return
         raise RuntimeError("Outlook did not accept SendUsingAccount.")
 
-    applied = _wrap_dispatch(raw_applied)
-    if _ole(applied) == _ole(target_account):
+    if _account_matches_id(raw_applied, expected_id, target_ole=target_ole):
         return
 
+    applied = _wrap_dispatch(raw_applied)
     applied_smtp = str(getattr(applied, "SmtpAddress", "") or "").strip().lower()
-    applied_user = str(getattr(applied, "UserName", "") or "").strip().lower()
     applied_name = str(getattr(applied, "DisplayName", "") or "").strip().lower()
-    exp = expected_id.strip().lower()
-    if exp not in {applied_smtp, applied_user, applied_name}:
-        raise RuntimeError(
-            f"SendUsingAccount verification failed: expected '{expected_id}', got '{applied_smtp or applied_name or repr(applied)}'."
-        )
+    raise RuntimeError(
+        f"SendUsingAccount verification failed: expected '{expected_id}', got '{applied_smtp or applied_name or repr(applied)}'."
+    )
 
 
 class OutlookWindowsSender(MailSender):
@@ -303,16 +400,14 @@ class OutlookWindowsSender(MailSender):
     def initialize_worker(self) -> None:
         if sys.platform != "win32":
             return
-        import pythoncom
 
-        pythoncom.CoInitialize()
-        self._thread_local.com_initialized = True
+        self._thread_local.com_initialized = _safe_coinitialize()
         self._thread_local.sent_in_worker = 0
         outlook = self._get_thread_outlook()
         try:
             # Ensure MAPI session is logged on when Outlook started headlessly without Explorer
             if int(outlook.Explorers.Count) == 0:
-                outlook.Session.Logon("", "", False, False)
+                _get_mapi_namespace(outlook).Logon("", "", False, False)
         except Exception as exc:
             logger.debug("Outlook Session.Logon skipped/warning: %s", exc)
 
@@ -394,8 +489,7 @@ class OutlookWindowsSender(MailSender):
 
         initialized_here = False
         try:
-            pythoncom.CoInitialize()
-            initialized_here = True
+            initialized_here = _safe_coinitialize()
             outlook = _call_with_rpc_retry(_dispatch_outlook)
             accounts = _call_with_rpc_retry(lambda: _read_accounts_from_app(outlook))
         except Exception as exc:
@@ -448,15 +542,16 @@ class OutlookWindowsSender(MailSender):
         import pywintypes
 
         tmp_dir: Path | None = None
+        step = "Prepare"
         try:
+            step = "DispatchOutlook"
             outlook = self._get_thread_outlook()
+            step = "CreateItem"
             mail = _call_with_rpc_retry(lambda: outlook.CreateItem(OL_MAIL_ITEM))
-            mail.To = msg.to_email
-            mail.Subject = msg.subject
-            mail.BodyFormat = OL_FORMAT_HTML
 
             if msg.account_id:
-                acc_count = int(outlook.Session.Accounts.Count)
+                step = "FindAccount"
+                acc_count = int(_get_mapi_namespace(outlook).Accounts.Count)
                 com_acc = _call_with_rpc_retry(lambda: _find_com_account(outlook, msg.account_id))
                 if com_acc is None:
                     return SendOutcome(
@@ -464,19 +559,35 @@ class OutlookWindowsSender(MailSender):
                         status_label="Failed",
                         error=f"Selected Outlook account '{msg.account_id}' was not found.",
                     )
+                step = "SendUsingAccount"
                 _set_send_using_account(mail, com_acc, msg.account_id, account_count=acc_count)
+
+            step = "SetTo"
+            mail.To = str(msg.to_email or "").strip()
+            step = "SetSubject"
+            mail.Subject = str(msg.subject or "")
+            step = "SetBodyFormat"
+            try:
+                if int(getattr(mail, "BodyFormat", 0) or 0) != OL_FORMAT_HTML:
+                    mail.BodyFormat = OL_FORMAT_HTML
+            except Exception as fmt_exc:
+                logger.debug("Outlook BodyFormat assignment skipped/warning: %s", fmt_exc)
 
             if msg.keep_signature:
                 # Opening Inspector populates the default HTML signature when Outlook UI is available
                 try:
+                    step = "GetInspector"
                     inspector = _call_with_rpc_retry(lambda: mail.GetInspector)
                     existing_body = str(getattr(mail, "HTMLBody", "") or "")
+                    step = "HTMLBody (with signature)"
                     mail.HTMLBody = _inject_above_signature(existing_body, msg.html_body)
                     del inspector
                 except Exception as sig_exc:
                     logger.warning("Outlook GetInspector signature step failed; sending without signature: %s", sig_exc)
+                    step = "HTMLBody (signature fallback)"
                     mail.HTMLBody = msg.html_body
             else:
+                step = "HTMLBody"
                 mail.HTMLBody = msg.html_body
 
             # Attach files by absolute path
@@ -488,7 +599,8 @@ class OutlookWindowsSender(MailSender):
                         status_label="Failed",
                         error=f"Missing attachment: {path}",
                     )
-                mail.Attachments.Add(str(path))
+                step = f"Attachments.Add({path.name})"
+                mail.Attachments.Add(_to_win_com_path(path))
 
             # Attach inline CID images through MAPI PropertyAccessor
             if msg.inline_images:
@@ -496,7 +608,9 @@ class OutlookWindowsSender(MailSender):
                 for img in msg.inline_images:
                     img_path = tmp_dir / img.filename
                     img_path.write_bytes(img.data)
-                    att = mail.Attachments.Add(str(img_path))
+                    step = f"InlineImage.Add({img.filename})"
+                    att = mail.Attachments.Add(_to_win_com_path(img_path))
+                    step = f"InlineImage.SetCID({img.cid})"
                     att.PropertyAccessor.SetProperty(PR_ATTACH_CONTENT_ID, img.cid)
                     try:
                         att.PropertyAccessor.SetProperty(PR_ATTACH_FLAGS, 4)  # attRenderedInBody
@@ -508,17 +622,20 @@ class OutlookWindowsSender(MailSender):
                         pass
 
             if msg.save_to_drafts:
+                step = "Save"
                 mail.Save()
                 return SendOutcome(success=True, status_label="Saved to Drafts")
 
             # Do NOT retry mail.Send() automatically to avoid any risk of duplicate sending
+            step = "Send"
             mail.Send()
             self._thread_local.sent_in_worker = int(getattr(self._thread_local, "sent_in_worker", 0) or 0) + 1
             return SendOutcome(success=True, status_label="Handed to Outlook")
 
         except pywintypes.com_error as exc:
+            logger.exception("Outlook Windows COM failure at step '%s' for %s", step, msg.to_email)
             hr = exc.args[0] if exc.args else None
-            msg_text = str(exc)
+            msg_text = _format_com_error(step, exc)
             lowered = msg_text.lower()
             is_security_block = (
                 hr in (-2147467260, -2147024891, 287)  # E_ABORT, E_ACCESSDENIED, Outlook guard
@@ -534,13 +651,14 @@ class OutlookWindowsSender(MailSender):
                     status_label="Failed",
                     security_blocked=True,
                     error=(
-                        "Outlook blocked programmatic sending (security prompt denied or antivirus status missing). "
+                        f"[COM step: {step}] Outlook blocked programmatic sending (security prompt denied or antivirus status missing). "
                         "Check Outlook's Trust Center → Programmatic Access settings and Windows antivirus status."
                     ),
                 )
             return SendOutcome(success=False, status_label="Failed", error=msg_text)
         except Exception as exc:
-            return SendOutcome(success=False, status_label="Failed", error=str(exc))
+            logger.exception("Outlook Windows unexpected failure at step '%s' for %s", step, msg.to_email)
+            return SendOutcome(success=False, status_label="Failed", error=f"[COM step: {step}] {exc}")
         finally:
             if tmp_dir is not None:
                 shutil.rmtree(tmp_dir, ignore_errors=True)
