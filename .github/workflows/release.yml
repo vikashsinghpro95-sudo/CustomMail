@@ -1,0 +1,135 @@
+name: Build & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional tag name to publish a release (e.g. v0.2.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Test & Build (${{ matrix.os_label }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_label: Windows
+            runner: windows-latest
+            archive_name: CutomMail-Windows-x64.zip
+          - os_label: macOS
+            runner: macos-latest
+            archive_name: CutomMail-macOS.zip
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify platform imports
+        run: |
+          python -c "import webview, premailer, openpyxl, platformdirs; print('Core imports OK')"
+        shell: bash
+
+      - name: Verify Windows Outlook COM imports
+        if: runner.os == 'Windows'
+        run: |
+          python -c "import win32com.client.dynamic, pythoncom, pywintypes; print('Windows COM imports OK')"
+
+      - name: Run unit and logic test suite
+        run: |
+          python -m pytest -v -k "not webview_shell"
+
+      - name: Build bundle with PyInstaller
+        run: |
+          pyinstaller --clean --noconfirm cutommail.spec
+
+      - name: Package Windows release archive
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist\CutomMail" -DestinationPath "dist\CutomMail-Windows-x64.zip" -Force
+          Get-Item "dist\CutomMail-Windows-x64.zip"
+
+      - name: Package macOS release archives (.zip and .dmg)
+        if: runner.os == 'macOS'
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent "dist/CutomMail.app" "dist/CutomMail-macOS.zip"
+          hdiutil create -volname "CutomMail" -srcfolder "dist/CutomMail.app" -ov -format UDZO "dist/CutomMail-macOS.dmg"
+          ls -lh dist/CutomMail-macOS.zip dist/CutomMail-macOS.dmg
+
+      - name: Upload Windows artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CutomMail-Windows
+          path: dist/CutomMail-Windows-x64.zip
+          if-no-files-found: error
+
+      - name: Upload macOS artifacts
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: CutomMail-macOS
+          path: |
+            dist/CutomMail-macOS.zip
+            dist/CutomMail-macOS.dmg
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: [build]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: List release assets
+        run: find release-assets -type f -exec ls -lh {} +
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" \
+              release-assets/CutomMail-Windows/CutomMail-Windows-x64.zip \
+              release-assets/CutomMail-macOS/CutomMail-macOS.zip \
+              release-assets/CutomMail-macOS/CutomMail-macOS.dmg \
+              --clobber
+          else
+            gh release create "$TAG_NAME" \
+              release-assets/CutomMail-Windows/CutomMail-Windows-x64.zip \
+              release-assets/CutomMail-macOS/CutomMail-macOS.zip \
+              release-assets/CutomMail-macOS/CutomMail-macOS.dmg \
+              --title "CutomMail $TAG_NAME" \
+              --generate-notes \
+              --latest
+          fi

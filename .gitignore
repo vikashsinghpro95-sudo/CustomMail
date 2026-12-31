@@ -1,0 +1,24 @@
+# Python / virtualenv
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Packaging / Build outputs
+build/
+dist/
+*.spec.bak
+
+# Local app data / test artifacts
+*.db
+*.db-shm
+*.db-wal
+*.log
+simulations/
+
+# OS files
+.DS_Store
+Thumbs.db

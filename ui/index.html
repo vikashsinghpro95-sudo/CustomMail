@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; img-src 'self' data: blob:; font-src 'self';">
+  <title>CutomMail</title>
+  <link rel="icon" type="image/png" href="icon.png">
+  <link rel="stylesheet" href="vendor/jspreadsheet/jsuites.css">
+  <link rel="stylesheet" href="vendor/jspreadsheet/jspreadsheet.css">
+  <link rel="stylesheet" href="vendor/quill/quill.snow.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Application navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="icon.png" alt="" class="brand-icon-img">
+        </div>
+        <div class="brand-text">
+          <span class="brand-name">CutomMail</span>
+          <span class="brand-meta" id="brand-version">Desktop</span>
+        </div>
+      </div>
+
+      <nav class="rail-nav" aria-label="Campaign workflow">
+        <div class="nav-section">
+          <div class="nav-section-label">Campaign</div>
+          <ol class="step-list" role="list">
+            <li class="step-list-item">
+              <button type="button" class="nav-item step-item" data-screen="recipients" aria-current="page">
+                <span class="step-badge" aria-hidden="true">1</span>
+                <span class="nav-item-text">
+                  <span class="nav-item-title">Recipients</span>
+                  <span class="nav-item-meta" id="rail-meta-recipients">0 rows</span>
+                </span>
+              </button>
+            </li>
+            <li class="step-list-item">
+              <button type="button" class="nav-item step-item" data-screen="compose">
+                <span class="step-badge" aria-hidden="true">2</span>
+                <span class="nav-item-text">
+                  <span class="nav-item-title">Compose</span>
+                  <span class="nav-item-meta" id="rail-meta-compose">No draft</span>
+                </span>
+              </button>
+            </li>
+            <li class="step-list-item">
+              <button type="button" class="nav-item step-item" data-screen="review">
+                <span class="step-badge" aria-hidden="true">3</span>
+                <span class="nav-item-text">
+                  <span class="nav-item-title">Review</span>
+                  <span class="nav-item-meta" id="rail-meta-review">Pre-flight</span>
+                </span>
+              </button>
+            </li>
+            <li class="step-list-item">
+              <button type="button" class="nav-item step-item" data-screen="send">
+                <span class="step-badge" aria-hidden="true">4</span>
+                <span class="nav-item-text">
+                  <span class="nav-item-title">Send</span>
+                  <span class="nav-item-meta" id="rail-meta-send">Idle</span>
+                </span>
+              </button>
+            </li>
+          </ol>
+        </div>
+
+        <div class="nav-divider" role="separator"></div>
+
+        <div class="nav-section">
+          <div class="nav-section-label">Workspace</div>
+          <ul class="utility-list" role="list">
+            <li>
+              <button type="button" class="nav-item utility-item" data-screen="history">
+                <span class="nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <polyline points="12 7 12 12 15.5 14"></polyline>
+                  </svg>
+                </span>
+                <span class="nav-item-text">
+                  <span class="nav-item-title">History</span>
+                  <span class="nav-item-meta" id="rail-meta-history">Past campaigns</span>
+                </span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="nav-item utility-item" data-screen="settings">
+                <span class="nav-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="4" y1="7" x2="20" y2="7"></line>
+                    <line x1="4" y1="12" x2="20" y2="12"></line>
+                    <line x1="4" y1="17" x2="20" y2="17"></line>
+                    <circle cx="9" cy="7" r="2" fill="var(--bg-rail)"></circle>
+                    <circle cx="15" cy="12" r="2" fill="var(--bg-rail)"></circle>
+                    <circle cx="10" cy="17" r="2" fill="var(--bg-rail)"></circle>
+                  </svg>
+                </span>
+                <span class="nav-item-text">
+                  <span class="nav-item-title">Settings</span>
+                  <span class="nav-item-meta">Theme &amp; safety</span>
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </nav>
+
+      <div class="rail-footer">
+        <button type="button" class="mode-pill" id="rail-mode-pill" title="Open delivery settings">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="mode-pill-text" id="rail-mode-text">Outlook</span>
+        </button>
+
+        <div class="rail-footer-actions">
+          <button type="button" class="icon-btn" id="theme-quick-toggle" aria-label="Switch theme" title="Switch theme">
+            <span class="theme-icon-slot" id="theme-quick-icon" aria-hidden="true"></span>
+            <span class="icon-btn-label" id="theme-quick-label">Theme</span>
+          </button>
+          <button type="button" class="icon-btn icon-btn-compact" id="shortcuts-btn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">
+            <span aria-hidden="true">?</span>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <div class="simulation-banner" id="simulation-banner" role="status" aria-live="polite" hidden>
+        <div class="simulation-banner-content">
+          <span class="simulation-banner-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 3h6"></path>
+              <path d="M10 3v5l-5.2 9.1A2 2 0 0 0 6.5 20h11a2 2 0 0 0 1.7-2.9L14 8V3"></path>
+              <path d="M7.5 14.5h9"></path>
+            </svg>
+          </span>
+          <div class="simulation-banner-text">
+            <strong>Simulation mode: nothing is sent</strong>
+            <span id="simulation-banner-detail">Messages are saved locally as .eml files instead of using Outlook.</span>
+          </div>
+        </div>
+        <button type="button" class="banner-action" id="banner-settings-btn">Settings</button>
+      </div>
+
+      <div class="recovery-banner" id="recovery-banner" role="alert" hidden>
+        <div class="recovery-banner-text">
+          <strong>Interrupted campaign found</strong>
+          <span id="recovery-banner-detail"></span>
+        </div>
+        <div class="recovery-banner-actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="recovery-dismiss-btn">Dismiss</button>
+          <button type="button" class="btn btn-primary btn-sm" id="recovery-resume-btn">Resume Pending</button>
+        </div>
+      </div>
+
+      <header class="screen-header">
+        <div class="screen-header-info">
+          <div class="screen-eyebrow" id="screen-eyebrow">Step 1 of 4</div>
+          <h1 class="screen-title" id="screen-title">Recipients</h1>
+          <p class="screen-subtitle" id="screen-subtitle">Add, paste from Excel, or import recipients with live validation.</p>
+        </div>
+        <div class="screen-header-actions">
+          <span class="save-indicator" id="settings-save-indicator" hidden>Saved</span>
+          <button type="button" class="btn btn-secondary" id="header-secondary-btn" hidden>Back</button>
+          <button type="button" class="btn btn-primary" id="header-primary-btn">Continue to Compose</button>
+        </div>
+      </header>
+
+      <main class="screen-viewport" id="screen-viewport" tabindex="-1">
+        <div class="screen-container">
+          <!-- Screen 1: Recipients -->
+          <section class="screen" id="screen-recipients" data-screen="recipients">
+            <div class="card grid-card">
+              <div class="toolbar-row">
+                <div class="toolbar-group">
+                  <button type="button" class="btn btn-secondary btn-sm" id="grid-add-row-btn">+ Add Row</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="grid-add-10-btn">+10 Rows</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="grid-delete-rows-btn">Delete Selected</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="grid-undo-btn" title="Undo (Ctrl/Cmd+Z)">Undo</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="grid-redo-btn" title="Redo">Redo</button>
+                </div>
+                <div class="toolbar-group">
+                  <button type="button" class="btn btn-secondary btn-sm" id="grid-import-btn">Import .xlsx / .csv</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="grid-export-btn">Export</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="grid-template-btn">Blank Template</button>
+                  <button type="button" class="btn btn-secondary btn-sm btn-danger-ghost" id="grid-clear-btn">Clear</button>
+                </div>
+              </div>
+
+              <div class="validation-bar" id="recipients-validation-bar">
+                <div class="validation-pills">
+                  <span class="stat-pill" id="stat-total">0 active rows</span>
+                  <span class="stat-pill stat-pill-success" id="stat-valid">0 valid</span>
+                  <span class="stat-pill stat-pill-danger" id="stat-invalid" hidden>0 invalid email</span>
+                  <span class="stat-pill stat-pill-danger" id="stat-missing" hidden>0 missing required</span>
+                  <span class="stat-pill stat-pill-danger" id="stat-duplicates" hidden>0 duplicates</span>
+                  <span class="stat-pill stat-pill-warning" id="stat-suppressed" hidden>0 suppressed</span>
+                </div>
+                <span class="validation-tip">Paste cells or whole columns straight from Excel — rows are added automatically.</span>
+              </div>
+
+              <div class="grid-wrapper" id="recipients-grid-host"></div>
+            </div>
+          </section>
+
+          <!-- Screen 2: Compose -->
+          <section class="screen" id="screen-compose" data-screen="compose" hidden>
+            <div class="stack-lg">
+              <div class="card">
+                <div class="compose-header-row">
+                  <div class="field-group flex-1">
+                    <label class="field-label" for="compose-greeting">Greeting line</label>
+                    <input type="text" class="text-input" id="compose-greeting" placeholder="{{Salutation}} {{Name}},">
+                  </div>
+                  <div class="placeholder-bar">
+                    <span class="placeholder-bar-label">Insert placeholder</span>
+                    <div class="chip-group">
+                      <button type="button" class="token-btn" data-insert-token="{{Salutation}}">{{Salutation}}</button>
+                      <button type="button" class="token-btn" data-insert-token="{{Name}}">{{Name}}</button>
+                      <button type="button" class="token-btn" data-insert-token="{{Email}}">{{Email}}</button>
+                      <button type="button" class="token-btn" data-insert-token="{{Subject}}">{{Subject}}</button>
+                    </div>
+                  </div>
+                </div>
+                <p class="setting-hint mt-2">
+                  Click inside the Greeting line or Message body, then click a placeholder pill to insert it at your cursor.
+                </p>
+              </div>
+
+              <div class="card">
+                <div class="card-header-compact">
+                  <div>
+                    <h2 class="card-title">Message body</h2>
+                    <p class="card-desc">Formatted text, links, and inline images. CSS is automatically inlined for Outlook.</p>
+                  </div>
+                </div>
+                <div class="quill-shell">
+                  <div id="compose-editor"></div>
+                </div>
+                <div class="compose-footer-option">
+                  <label class="checkbox-inline">
+                    <input type="checkbox" id="compose-opt-out-check" checked>
+                    <span>Append opt-out line at the bottom of each email</span>
+                  </label>
+                  <span class="opt-out-preview" id="compose-opt-out-preview"></span>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-header-split mb-4">
+                  <div>
+                    <h2 class="card-title">Shared attachments</h2>
+                    <p class="card-desc">The same files are attached to every recipient email. Warned above <span id="compose-warn-mb">20</span> MB.</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="compose-add-attachments-btn">Add Files…</button>
+                </div>
+
+                <div class="dropzone" id="attachments-dropzone" tabindex="0" role="button" aria-label="Drop attachment files here or press Enter to choose files">
+                  <span>Drop files here or click <strong>Add Files…</strong> to attach to every email</span>
+                </div>
+
+                <div class="attachment-warning-banner" id="attachments-warning-banner" hidden></div>
+
+                <div class="attachment-chips" id="attachments-chip-list"></div>
+                <div class="attachment-summary-line" id="attachments-summary-line">No files attached.</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Screen 3: Review -->
+          <section class="screen" id="screen-review" data-screen="review" hidden>
+            <div class="review-layout">
+              <div class="stack-lg min-w-0">
+                <div class="card">
+                  <div class="preview-toolbar">
+                    <div>
+                      <h2 class="card-title">Email preview</h2>
+                      <p class="card-desc" id="preview-row-meta">Showing row 0 of 0</p>
+                    </div>
+                    <div class="preview-pager">
+                      <button type="button" class="btn btn-secondary btn-sm" id="preview-prev-btn">← Previous</button>
+                      <span class="preview-counter" id="preview-counter">0 / 0</span>
+                      <button type="button" class="btn btn-secondary btn-sm" id="preview-next-btn">Next →</button>
+                    </div>
+                  </div>
+
+                  <div class="preview-headers" id="preview-headers">
+                    <div class="preview-header-row">
+                      <span class="preview-header-label">To</span>
+                      <span class="preview-header-val" id="preview-to">—</span>
+                    </div>
+                    <div class="preview-header-row">
+                      <span class="preview-header-label">Subject</span>
+                      <span class="preview-header-val" id="preview-subject">—</span>
+                    </div>
+                    <div class="preview-header-row" id="preview-attachments-row" hidden>
+                      <span class="preview-header-label">Files</span>
+                      <span class="preview-header-val" id="preview-attachments-text"></span>
+                    </div>
+                  </div>
+
+                  <div class="preview-frame-shell" id="preview-frame-shell">
+                    <iframe id="review-preview-frame" class="preview-iframe" title="Rendered email preview" sandbox=""></iframe>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-header-compact">
+                    <h2 class="card-title">Send test to myself</h2>
+                    <p class="card-desc">Sends a single test message using the currently previewed row's data.</p>
+                  </div>
+                  <div class="test-send-row">
+                    <input type="email" class="text-input flex-1" id="review-test-email" placeholder="your.name@company.com" autocomplete="email">
+                    <button type="button" class="btn btn-secondary" id="review-send-test-btn">Send Test Email</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="stack-lg min-w-0">
+                <div class="card">
+                  <div class="card-header-split mb-4">
+                    <div>
+                      <h2 class="card-title">Sending account &amp; mode</h2>
+                      <p class="card-desc" id="review-sender-status-text">Checking sender availability…</p>
+                    </div>
+                    <button type="button" class="btn btn-secondary btn-sm" id="review-refresh-sender-btn">Refresh</button>
+                  </div>
+
+                  <div class="field-group mb-4">
+                    <label class="field-label" for="review-account-select">Outlook account</label>
+                    <select class="text-input" id="review-account-select">
+                      <option value="">Default account</option>
+                    </select>
+                  </div>
+
+                  <div class="field-group">
+                    <span class="field-label">Action</span>
+                    <div class="segmented-control full-width-segment" role="radiogroup" aria-label="Delivery action">
+                      <button type="button" class="segment-btn flex-1 is-active" data-draft-mode="false">Send immediately</button>
+                      <button type="button" class="segment-btn flex-1" data-draft-mode="true">Save to Drafts</button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div class="card-header-compact">
+                    <h2 class="card-title">Pre-flight checklist</h2>
+                    <p class="card-desc" id="preflight-overall-summary">Checking campaign readiness…</p>
+                  </div>
+                  <ul class="checklist-list" id="preflight-checklist" role="list"></ul>
+                  <div class="preflight-warnings" id="preflight-warnings" hidden></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Screen 4: Send -->
+          <section class="screen" id="screen-send" data-screen="send" hidden>
+            <div class="stack-lg">
+              <div class="card">
+                <div class="card-header-split mb-4">
+                  <div>
+                    <h2 class="card-title">Campaign progress</h2>
+                    <p class="card-desc" id="send-status-subtitle">Ready to send when pre-flight checks pass.</p>
+                  </div>
+                  <span class="badge badge-neutral" id="send-state-badge">Idle</span>
+                </div>
+
+                <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="send-progress-track">
+                  <div class="progress-fill" id="send-progress-fill" style="width: 0%;"></div>
+                </div>
+
+                <div class="send-metrics-grid">
+                  <div class="summary-stat">
+                    <span class="summary-label">Progress</span>
+                    <span class="summary-value" id="send-metric-progress">0 / 0</span>
+                  </div>
+                  <div class="summary-stat">
+                    <span class="summary-label">Next send / Wait</span>
+                    <span class="summary-value" id="send-metric-countdown">—</span>
+                  </div>
+                  <div class="summary-stat">
+                    <span class="summary-label">Estimated finish</span>
+                    <span class="summary-value" id="send-metric-eta">—</span>
+                  </div>
+                  <div class="summary-stat">
+                    <span class="summary-label">Rolling 24h cap</span>
+                    <span class="summary-value" id="send-summary-cap">0 / 300</span>
+                  </div>
+                </div>
+
+                <div class="send-controls-bar">
+                  <div class="send-controls-left">
+                    <button type="button" class="btn btn-secondary" id="send-pause-btn" disabled>Pause</button>
+                    <button type="button" class="btn btn-secondary" id="send-resume-btn" hidden>Resume</button>
+                    <button type="button" class="btn btn-secondary btn-danger-outline" id="send-stop-btn" disabled>Stop</button>
+                  </div>
+                  <div class="send-pacing-badges">
+                    <span class="badge badge-neutral" id="send-summary-mode">Outlook</span>
+                    <span class="badge badge-neutral" id="send-summary-delay">20 – 45s delay</span>
+                    <span class="badge badge-neutral" id="send-summary-batch">50 / 10m pause</span>
+                  </div>
+                </div>
+
+                <div class="inline-alert inline-alert-danger" id="send-stop-reason-box" hidden></div>
+              </div>
+
+              <div class="card">
+                <div class="toolbar-row">
+                  <div>
+                    <h2 class="card-title">Recipient delivery log</h2>
+                    <p class="card-desc">Live per-row state written to SQLite before and after every send.</p>
+                  </div>
+                  <div class="toolbar-group">
+                    <select class="text-input compact-select" id="send-status-filter" aria-label="Filter row status">
+                      <option value="all">All statuses</option>
+                      <option value="pending">Pending</option>
+                      <option value="sending">Sending</option>
+                      <option value="sent">Handed to Outlook</option>
+                      <option value="failed">Failed</option>
+                      <option value="skipped">Skipped</option>
+                      <option value="unknown">Unknown</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Email</th>
+                        <th>Subject</th>
+                        <th>Status</th>
+                        <th>Timestamp</th>
+                        <th>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody id="send-rows-tbody">
+                      <tr><td colspan="6" class="table-empty-cell">No active campaign rows yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Screen 5: History -->
+          <section class="screen" id="screen-history" data-screen="history" hidden>
+            <div class="history-layout">
+              <div class="card history-list-card">
+                <div class="card-header-split mb-4">
+                  <div>
+                    <h2 class="card-title">Past campaigns</h2>
+                    <p class="card-desc">Select a run to inspect rows, export, or retry failures.</p>
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="history-refresh-btn">Refresh</button>
+                </div>
+                <div class="history-campaign-list" id="history-campaign-list">
+                  <div class="empty-inline-box">No campaigns recorded yet.</div>
+                </div>
+              </div>
+
+              <div class="card history-detail-card">
+                <div class="card-header-split mb-4">
+                  <div>
+                    <h2 class="card-title" id="history-detail-title">Campaign details</h2>
+                    <p class="card-desc" id="history-detail-subtitle">Choose a campaign from the left.</p>
+                  </div>
+                  <div class="history-detail-actions">
+                    <button type="button" class="btn btn-secondary btn-sm" id="history-export-btn" disabled>Export Excel</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="history-retry-btn" disabled>Retry Failed Only</button>
+                  </div>
+                </div>
+
+                <div class="table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Email</th>
+                        <th>Subject</th>
+                        <th>Status</th>
+                        <th>Timestamp</th>
+                        <th>Error</th>
+                      </tr>
+                    </thead>
+                    <tbody id="history-rows-tbody">
+                      <tr><td colspan="6" class="table-empty-cell">Select a campaign to inspect per-row delivery status.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Screen 6: Settings -->
+          <section class="screen" id="screen-settings" data-screen="settings" hidden>
+            <form id="settings-form" class="settings-stack" novalidate>
+              <!-- Appearance -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Appearance</h2>
+                  <p class="card-desc">Choose how CutomMail matches your desktop theme.</p>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-label" id="theme-group-label">Interface theme</span>
+                    <span class="setting-hint">Follow your OS setting or pin Light or Dark mode.</span>
+                  </div>
+                  <div class="segmented-control" role="radiogroup" aria-labelledby="theme-group-label">
+                    <button type="button" class="segment-btn" role="radio" aria-checked="false" data-theme-choice="system">System</button>
+                    <button type="button" class="segment-btn" role="radio" aria-checked="false" data-theme-choice="light">Light</button>
+                    <button type="button" class="segment-btn" role="radio" aria-checked="false" data-theme-choice="dark">Dark</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Delivery Mode -->
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-header-split">
+                    <div>
+                      <h2 class="card-title">Delivery mode</h2>
+                      <p class="card-desc">Control whether campaigns hand emails to Microsoft Outlook or write local .eml files.</p>
+                    </div>
+                    <span class="badge badge-neutral" id="platform-badge">Detecting OS…</span>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label class="setting-label" for="setting-simulation-mode">Simulation mode</label>
+                    <span class="setting-hint" id="simulation-mode-hint">
+                      Writes one .eml file per recipient instead of sending via Outlook.
+                    </span>
+                  </div>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="setting-simulation-mode" name="simulation_mode">
+                    <span class="toggle-slider" aria-hidden="true"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row setting-row-stack">
+                  <div class="setting-info">
+                    <label class="setting-label" for="setting-simulation-dir">Simulation output folder</label>
+                    <span class="setting-hint">Folder where simulated .eml files are saved.</span>
+                  </div>
+                  <div class="path-picker-group">
+                    <input type="text" class="text-input mono-input" id="setting-simulation-dir" name="simulation_output_dir" spellcheck="false" autocomplete="off">
+                    <button type="button" class="btn btn-secondary" id="browse-sim-folder-btn">Choose…</button>
+                  </div>
+                  <p class="field-error" id="error-simulation_output_dir" hidden></p>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label class="setting-label" for="setting-sim-failure-rate">Simulator random failure rate (%)</label>
+                    <span class="setting-hint">Set above 0% in Simulation mode to test error handling, 5-failure auto-stop, and retry.</span>
+                  </div>
+                  <div class="compact-number-wrap">
+                    <input type="number" class="text-input" id="setting-sim-failure-rate" name="simulator_failure_rate" min="0" max="100" step="5">
+                    <p class="field-error" id="error-simulator_failure_rate" hidden></p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Pacing & Safety -->
+              <div class="card">
+                <div class="card-header">
+                  <h2 class="card-title">Pacing &amp; safety defaults</h2>
+                  <p class="card-desc">Guardrails applied to campaigns. Minimum delay cannot be under 3 seconds.</p>
+                </div>
+
+                <div class="fields-grid">
+                  <div class="field-group">
+                    <label class="field-label" for="setting-min-delay">Minimum delay (seconds)</label>
+                    <input type="number" class="text-input" id="setting-min-delay" name="min_delay_seconds" min="3" max="3600" step="1">
+                    <p class="field-error" id="error-min_delay_seconds" hidden></p>
+                  </div>
+
+                  <div class="field-group">
+                    <label class="field-label" for="setting-max-delay">Maximum delay (seconds)</label>
+                    <input type="number" class="text-input" id="setting-max-delay" name="max_delay_seconds" min="3" max="3600" step="1">
+                    <p class="field-error" id="error-max_delay_seconds" hidden></p>
+                  </div>
+
+                  <div class="field-group">
+                    <label class="field-label" for="setting-batch-size">Batch size (emails)</label>
+                    <input type="number" class="text-input" id="setting-batch-size" name="batch_size" min="1" max="10000" step="1">
+                    <p class="field-error" id="error-batch_size" hidden></p>
+                  </div>
+
+                  <div class="field-group">
+                    <label class="field-label" for="setting-batch-pause">Pause between batches (minutes)</label>
+                    <input type="number" class="text-input" id="setting-batch-pause" name="batch_pause_minutes" min="0" max="1440" step="1">
+                    <p class="field-error" id="error-batch_pause_minutes" hidden></p>
+                  </div>
+
+                  <div class="field-group">
+                    <label class="field-label" for="setting-daily-cap">Daily cap (rolling 24 hours)</label>
+                    <input type="number" class="text-input" id="setting-daily-cap" name="daily_cap" min="1" max="10000" step="1">
+                    <p class="field-error" id="error-daily_cap" hidden></p>
+                  </div>
+
+                  <div class="field-group">
+                    <label class="field-label" for="setting-attachment-warn">Attachment size warning (MB)</label>
+                    <input type="number" class="text-input" id="setting-attachment-warn" name="attachment_warn_mb" min="1" max="500" step="1">
+                    <p class="field-error" id="error-attachment_warn_mb" hidden></p>
+                  </div>
+                </div>
+
+                <div class="setting-divider"></div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label class="setting-label" for="setting-opt-out">Append opt-out line by default</label>
+                    <span class="setting-hint">Adds an unsubscribe instruction to the bottom of outgoing emails.</span>
+                  </div>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="setting-opt-out" name="append_opt_out">
+                    <span class="toggle-slider" aria-hidden="true"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row setting-row-stack">
+                  <div class="setting-info">
+                    <label class="setting-label" for="setting-opt-out-text">Opt-out footer text</label>
+                    <span class="setting-hint">Displayed at the bottom of messages when opt-out line is enabled.</span>
+                  </div>
+                  <input type="text" class="text-input" id="setting-opt-out-text" name="opt_out_text">
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label class="setting-label" for="setting-outlook-signature">Keep my Outlook signature</label>
+                    <span class="setting-hint">Preserves your default Outlook signature below the body in Outlook Classic (Windows) and Legacy Outlook (macOS).</span>
+                  </div>
+                  <label class="toggle-switch">
+                    <input type="checkbox" id="setting-outlook-signature" name="keep_outlook_signature">
+                    <span class="toggle-slider" aria-hidden="true"></span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Suppression List -->
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-header-split">
+                    <div>
+                      <h2 class="card-title">Opt-out suppression list</h2>
+                      <p class="card-desc">Addresses listed here are always skipped automatically before sending.</p>
+                    </div>
+                    <span class="badge badge-neutral" id="suppression-count-badge">0 suppressed</span>
+                  </div>
+                </div>
+
+                <div class="suppression-add-row">
+                  <input type="text" class="text-input flex-1" id="suppression-add-input" placeholder="Add email address(es) separated by comma or space">
+                  <input type="text" class="text-input suppression-reason-input" id="suppression-reason-input" placeholder="Reason (optional)" value="Opted out">
+                  <button type="button" class="btn btn-secondary" id="suppression-add-btn">Add</button>
+                </div>
+
+                <div class="suppression-search-row">
+                  <input type="search" class="text-input" id="suppression-search-input" placeholder="Filter suppressed addresses…">
+                </div>
+
+                <div class="suppression-list-box" id="suppression-list-box">
+                  <div class="empty-inline-box">No suppressed addresses.</div>
+                </div>
+              </div>
+
+              <!-- Storage & Diagnostics -->
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-header-split">
+                    <div>
+                      <h2 class="card-title">Storage &amp; diagnostics</h2>
+                      <p class="card-desc">Local SQLite database and rotating activity logs stored in your user profile.</p>
+                    </div>
+                    <button type="button" class="btn btn-secondary" id="open-data-folder-btn">Open Data Folder</button>
+                  </div>
+                </div>
+
+                <div class="path-list">
+                  <div class="path-row">
+                    <span class="path-label">SQLite database</span>
+                    <code class="path-value" id="path-db-value">—</code>
+                  </div>
+                  <div class="path-row">
+                    <span class="path-label">Log file</span>
+                    <code class="path-value" id="path-log-value">—</code>
+                  </div>
+                </div>
+              </div>
+            </form>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- Import Column Mapping Dialog -->
+  <div class="modal-backdrop" id="import-modal" role="dialog" aria-modal="true" aria-labelledby="import-modal-title" hidden>
+    <div class="modal-card modal-card-xl">
+      <div class="modal-header">
+        <h2 class="modal-title" id="import-modal-title">Map columns to import</h2>
+        <button type="button" class="modal-close" data-close-modal="import-modal" aria-label="Close dialog">&times;</button>
+      </div>
+      <p class="modal-body-text" id="import-file-meta"></p>
+
+      <div class="import-options-row">
+        <label class="checkbox-inline">
+          <input type="checkbox" id="import-has-header" checked>
+          <span>First row is a header row</span>
+        </label>
+        <label class="checkbox-inline">
+          <input type="checkbox" id="import-append-mode">
+          <span>Append to existing rows instead of replacing</span>
+        </label>
+      </div>
+
+      <div class="fields-grid mt-4">
+        <div class="field-group">
+          <label class="field-label" for="map-col-email">Email column</label>
+          <select class="text-input" id="map-col-email"></select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="map-col-subject">Subject column</label>
+          <select class="text-input" id="map-col-subject"></select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="map-col-salutation">Salutation column</label>
+          <select class="text-input" id="map-col-salutation"></select>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="map-col-name">Name column</label>
+          <select class="text-input" id="map-col-name"></select>
+        </div>
+      </div>
+
+      <div class="table-scroll import-preview-table mt-4">
+        <table class="data-table">
+          <thead id="import-preview-thead"></thead>
+          <tbody id="import-preview-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close-modal="import-modal">Cancel</button>
+        <button type="button" class="btn btn-primary" id="import-confirm-btn">Import Rows</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Dialog -->
+  <div class="modal-backdrop" id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" hidden>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 class="modal-title" id="confirm-modal-title">Confirm action</h2>
+        <button type="button" class="modal-close" data-close-modal="confirm-modal" aria-label="Close dialog">&times;</button>
+      </div>
+      <p class="modal-body-text" id="confirm-modal-message"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" id="confirm-modal-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="confirm-modal-accept">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Keyboard Shortcuts Dialog -->
+  <div class="modal-backdrop" id="shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcuts-modal-title" hidden>
+    <div class="modal-card modal-card-wide">
+      <div class="modal-header">
+        <h2 class="modal-title" id="shortcuts-modal-title">Keyboard shortcuts</h2>
+        <button type="button" class="modal-close" data-close-modal="shortcuts-modal" aria-label="Close dialog">&times;</button>
+      </div>
+      <div class="shortcuts-list">
+        <div class="shortcut-row">
+          <span>Jump to Recipients, Compose, Review, Send</span>
+          <span class="kbd-combo"><kbd class="mod-key">Ctrl</kbd> + <kbd>1</kbd> – <kbd>4</kbd></span>
+        </div>
+        <div class="shortcut-row">
+          <span>Open History</span>
+          <span class="kbd-combo"><kbd class="mod-key">Ctrl</kbd> + <kbd>5</kbd></span>
+        </div>
+        <div class="shortcut-row">
+          <span>Open Settings</span>
+          <span class="kbd-combo"><kbd class="mod-key">Ctrl</kbd> + <kbd>6</kbd></span>
+        </div>
+        <div class="shortcut-row">
+          <span>Previous / Next workflow step</span>
+          <span class="kbd-combo"><kbd>Alt</kbd> + <kbd>←</kbd> / <kbd>→</kbd></span>
+        </div>
+        <div class="shortcut-row">
+          <span>Cycle interface theme</span>
+          <span class="kbd-combo"><kbd class="mod-key">Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>L</kbd></span>
+        </div>
+        <div class="shortcut-row">
+          <span>Show shortcuts / Close dialog</span>
+          <span class="kbd-combo"><kbd>?</kbd> / <kbd>Esc</kbd></span>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" data-close-modal="shortcuts-modal">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/jspreadsheet/jsuites.js"></script>
+  <script src="vendor/jspreadsheet/formula.js"></script>
+  <script>window.formula = window.Formula;</script>
+  <script src="vendor/jspreadsheet/jspreadsheet.js"></script>
+  <script src="vendor/quill/quill.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
