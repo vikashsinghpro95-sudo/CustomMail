@@ -401,6 +401,13 @@ class CampaignWorkerManager:
                             self._consecutive_failures = 0
                             sent_this_run += 1
                         else:
+                            logger.warning(
+                                "Campaign %s row %s failed (consecutive=%s): %s",
+                                campaign_id,
+                                row.row_index + 1,
+                                self._consecutive_failures + 1,
+                                outcome.error,
+                            )
                             self._storage.mark_row_finished(
                                 row_db_id,
                                 status="failed",

@@ -135,7 +135,7 @@
     selectedHistoryCampaignId: null,
     importSession: null,
     lastTokenTarget: "editor", // "greeting" | "editor"
-    version: "0.2.2",
+    version: "0.2.3",
     bridgeReady: false,
   };
 
@@ -1417,15 +1417,17 @@
     stopBtn.disabled = !status.worker_running;
 
     const subtitleEl = document.getElementById("send-status-subtitle");
+    const countsText = camp
+      ? `${camp.sent_count || 0} handed · ${camp.failed_count || 0} failed · ${camp.skipped_count || 0} skipped`
+      : "";
     if (status.worker_running) {
       subtitleEl.textContent = status.paused
-        ? "Campaign paused — click Resume to continue."
+        ? `Campaign paused (${countsText}) — click Resume to continue.`
         : status.current_email
-          ? `Processing ${status.current_email}`
-          : "Campaign running…";
+          ? `Processing ${status.current_email} · ${countsText}`
+          : `Campaign running · ${countsText}`;
     } else if (camp) {
-      subtitleEl.textContent =
-        `Campaign #${camp.id} · ${camp.sent_count} handed, ${camp.failed_count} failed, ${camp.skipped_count} skipped`;
+      subtitleEl.textContent = `Campaign #${camp.id} · ${countsText}`;
     } else {
       subtitleEl.textContent = "Ready to send when pre-flight checks pass.";
     }
@@ -1434,6 +1436,9 @@
     if (status.stop_reason && !status.worker_running && status.state !== "completed") {
       reasonBox.hidden = false;
       reasonBox.textContent = status.stop_reason;
+    } else if (status.worker_running && status.consecutive_failures > 0 && status.last_error) {
+      reasonBox.hidden = false;
+      reasonBox.textContent = `Latest send error (${status.consecutive_failures}/5 consecutive failures): ${status.last_error}`;
     } else {
       reasonBox.hidden = true;
     }

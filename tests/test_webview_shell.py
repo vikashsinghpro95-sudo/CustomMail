@@ -167,6 +167,30 @@ def test_real_pywebview_full_workflow_and_500_row_paste(tmp_path: Path) -> None:
                 time.sleep(0.1)
             observations["eml_files_created"] = len(list(sim_dir.rglob("*.eml")))
 
+            # 6. Start a real simulated campaign via UI button + confirmation modal and verify Send rows table + live UI
+            window.evaluate_js('document.querySelector(\'[data-screen="send"]\').click()')
+            time.sleep(0.25)
+            window.evaluate_js('document.getElementById("header-primary-btn").click()')
+            time.sleep(0.15)
+            window.evaluate_js('document.getElementById("confirm-modal-accept").click()')
+            send_snap = None
+            for _ in range(40):
+                send_snap = window.evaluate_js(
+                    """(() => ({
+                        rowsCount: document.querySelectorAll('#send-rows-tbody tr').length,
+                        firstRowText: document.querySelector('#send-rows-tbody tr')?.textContent || '',
+                        progress: document.getElementById('send-metric-progress').textContent,
+                        subtitle: document.getElementById('send-status-subtitle').textContent
+                    }))()"""
+                )
+                if send_snap and send_snap.get("rowsCount") == 2 and "bob@example.com" in send_snap.get("firstRowText", ""):
+                    break
+                time.sleep(0.1)
+
+            observations["send_table_check"] = send_snap
+            api._worker.stop()
+            api._worker.wait_for_finish(timeout=2.0)
+
             # Switch theme to dark and verify SQLite persistence
             window.evaluate_js('document.querySelector(\'[data-screen="settings"]\').click()')
             time.sleep(0.1)
@@ -223,3 +247,5 @@ def test_real_pywebview_full_workflow_and_500_row_paste(tmp_path: Path) -> None:
 
     assert observations["dark_attr"] == "dark"
     assert observations["persisted_settings"]["theme"] == "dark"
+    assert observations["send_table_check"]["rowsCount"] == 2
+    assert "bob@example.com" in observations["send_table_check"]["firstRowText"]

@@ -73,6 +73,22 @@ def _ole(obj: Any) -> Any:
     return getattr(obj, "_oleobj_", obj)
 
 
+def _wrap_dispatch(obj: Any) -> Any:
+    """Wrap raw PyIDispatch COM pointers in dynamic.CDispatch when needed."""
+    if obj is None:
+        return None
+    if hasattr(obj, "SmtpAddress") or hasattr(obj, "DisplayName") or hasattr(obj, "UserName"):
+        return obj
+    if sys.platform == "win32":
+        try:
+            import win32com.client.dynamic
+
+            return win32com.client.dynamic.Dispatch(obj)
+        except Exception:
+            return obj
+    return obj
+
+
 def _call_with_rpc_retry(
     fn: Callable[[], T],
     *,
@@ -183,7 +199,7 @@ def _read_accounts_from_app(outlook: Any) -> list[AccountInfo]:
     raw_accounts = session.Accounts
     count = int(raw_accounts.Count)
     for idx in range(1, count + 1):
-        acc = raw_accounts.Item(idx)
+        acc = _wrap_dispatch(raw_accounts.Item(idx))
         smtp = str(getattr(acc, "SmtpAddress", "") or "").strip()
         user_name = str(getattr(acc, "UserName", "") or "").strip()
         display = str(getattr(acc, "DisplayName", "") or smtp or user_name or f"Account {idx}").strip()
@@ -208,7 +224,7 @@ def _find_com_account(outlook: Any, account_id: str) -> Any | None:
     target = account_id.strip().lower()
     raw_accounts = outlook.Session.Accounts
     for idx in range(1, int(raw_accounts.Count) + 1):
-        acc = raw_accounts.Item(idx)
+        acc = _wrap_dispatch(raw_accounts.Item(idx))
         smtp = str(getattr(acc, "SmtpAddress", "") or "").strip().lower()
         user_name = str(getattr(acc, "UserName", "") or "").strip().lower()
         display = str(getattr(acc, "DisplayName", "") or "").strip().lower()
@@ -223,6 +239,7 @@ def _set_send_using_account(
     expected_id: str,
     *,
     dispatch_propertyputref: int | None = None,
+    account_count: int | None = None,
 ) -> None:
     """Apply SendUsingAccount via pywin32 _oleobj_.Invoke DISPATCH_PROPERTYPUTREF and verify."""
     if dispatch_propertyputref is None:
@@ -231,20 +248,34 @@ def _set_send_using_account(
         dispatch_propertyputref = pythoncom.DISPATCH_PROPERTYPUTREF
 
     ole_mail = _ole(mail)
-    raw_dispid = ole_mail.GetIDsOfNames("SendUsingAccount")
-    dispid = raw_dispid[0] if isinstance(raw_dispid, (tuple, list)) else int(raw_dispid)
+    try:
+        raw_dispid = ole_mail.GetIDsOfNames("SendUsingAccount")
+        dispid = raw_dispid[0] if isinstance(raw_dispid, (tuple, list)) else int(raw_dispid)
+    except Exception:
+        dispid = 64209
 
-    ole_mail.Invoke(
-        dispid,
-        0,
-        dispatch_propertyputref,
-        0,
-        _ole(target_account),
-    )
+    try:
+        ole_mail.Invoke(
+            dispid,
+            0,
+            dispatch_propertyputref,
+            0,
+            _ole(target_account),
+        )
+    except Exception:
+        # Fallback to direct property assignment if Invoke rejects _oleobj_
+        setattr(mail, "SendUsingAccount", target_account)
 
-    applied = getattr(mail, "SendUsingAccount", None)
-    if applied is None:
+    raw_applied = getattr(mail, "SendUsingAccount", None)
+    if raw_applied is None:
+        if account_count is not None and account_count <= 1:
+            logger.debug("SendUsingAccount read back None on single-account profile; continuing with default account")
+            return
         raise RuntimeError("Outlook did not accept SendUsingAccount.")
+
+    applied = _wrap_dispatch(raw_applied)
+    if _ole(applied) == _ole(target_account):
+        return
 
     applied_smtp = str(getattr(applied, "SmtpAddress", "") or "").strip().lower()
     applied_user = str(getattr(applied, "UserName", "") or "").strip().lower()
@@ -252,7 +283,7 @@ def _set_send_using_account(
     exp = expected_id.strip().lower()
     if exp not in {applied_smtp, applied_user, applied_name}:
         raise RuntimeError(
-            f"SendUsingAccount verification failed: expected '{expected_id}', got '{applied_smtp or applied_name}'."
+            f"SendUsingAccount verification failed: expected '{expected_id}', got '{applied_smtp or applied_name or repr(applied)}'."
         )
 
 
@@ -425,6 +456,7 @@ class OutlookWindowsSender(MailSender):
             mail.BodyFormat = OL_FORMAT_HTML
 
             if msg.account_id:
+                acc_count = int(outlook.Session.Accounts.Count)
                 com_acc = _call_with_rpc_retry(lambda: _find_com_account(outlook, msg.account_id))
                 if com_acc is None:
                     return SendOutcome(
@@ -432,14 +464,18 @@ class OutlookWindowsSender(MailSender):
                         status_label="Failed",
                         error=f"Selected Outlook account '{msg.account_id}' was not found.",
                     )
-                _set_send_using_account(mail, com_acc, msg.account_id)
+                _set_send_using_account(mail, com_acc, msg.account_id, account_count=acc_count)
 
             if msg.keep_signature:
-                # Opening Inspector populates the default HTML signature for the selected account/profile
-                inspector = _call_with_rpc_retry(lambda: mail.GetInspector)
-                existing_body = str(getattr(mail, "HTMLBody", "") or "")
-                mail.HTMLBody = _inject_above_signature(existing_body, msg.html_body)
-                del inspector
+                # Opening Inspector populates the default HTML signature when Outlook UI is available
+                try:
+                    inspector = _call_with_rpc_retry(lambda: mail.GetInspector)
+                    existing_body = str(getattr(mail, "HTMLBody", "") or "")
+                    mail.HTMLBody = _inject_above_signature(existing_body, msg.html_body)
+                    del inspector
+                except Exception as sig_exc:
+                    logger.warning("Outlook GetInspector signature step failed; sending without signature: %s", sig_exc)
+                    mail.HTMLBody = msg.html_body
             else:
                 mail.HTMLBody = msg.html_body
 

@@ -248,3 +248,48 @@ def test_windows_rpc_busy_retry_recovers_transient_error() -> None:
     assert PR_ATTACH_CONTENT_ID.endswith("0x3712001F")
     assert PR_ATTACH_FLAGS.endswith("0x37140003")
     assert PR_ATTACHMENT_HIDDEN.endswith("0x7FFE000B")
+
+
+def test_windows_send_using_account_single_profile_none_readback_and_raw_ole() -> None:
+    class RawComObj:
+        pass
+
+    class FakeMailOle:
+        def __init__(self, mail: "FakeMailItem") -> None:
+            self._mail = mail
+
+        def GetIDsOfNames(self, name: str) -> int:
+            return 64209
+
+        def Invoke(self, dispid: int, lcid: int, flags: int, res_wanted: int, value: object) -> None:
+            # Simulate COM storing raw pointer that compares equal via _ole
+            self._mail.SendUsingAccount = value
+
+    class FakeMailItem:
+        def __init__(self, return_none: bool = False) -> None:
+            self._return_none = return_none
+            self._raw = None
+
+        @property
+        def _oleobj_(self) -> FakeMailOle:
+            return FakeMailOle(self)
+
+        @property
+        def SendUsingAccount(self):
+            return None if self._return_none else self._raw
+
+        @SendUsingAccount.setter
+        def SendUsingAccount(self, v) -> None:
+            self._raw = v
+
+    raw_ptr = RawComObj()
+    acc = SimpleNamespace(SmtpAddress="user@example.com", DisplayName="User", UserName="", _oleobj_=raw_ptr)
+
+    # Single-account profile returning None on readback should not crash
+    single_mail = FakeMailItem(return_none=True)
+    _set_send_using_account(single_mail, acc, "user@example.com", dispatch_propertyputref=8, account_count=1)
+
+    # Multi-account profile returning raw COM pointer matching _ole(target_account) passes cleanly
+    multi_mail = FakeMailItem(return_none=False)
+    _set_send_using_account(multi_mail, acc, "user@example.com", dispatch_propertyputref=8, account_count=2)
+
